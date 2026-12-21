@@ -30,14 +30,17 @@ public class TProtocolUtil {
 
   /**
    * The maximum recursive depth the skip() function will traverse before
-   * throwing a TException.
+   * throwing a TException, when set explicitly with setMaxSkipDepth().
+   * When null, skip() follows the recursion limit of the protocol's
+   * transport configuration (TConfiguration.getRecursionLimit(), 64 by default).
    */
-  private static int maxSkipDepth = Integer.MAX_VALUE;
+  private static volatile Integer maxSkipDepth = null;
 
   /**
    * Specifies the maximum recursive depth that the skip function will
    * traverse before throwing a TException.  This is a global setting, so
-   * any call to skip in this JVM will enforce this value.
+   * any call to skip in this JVM will enforce this value instead of the
+   * recursion limit of the transport configuration.
    *
    * @param depth  the maximum recursive depth.  A value of 2 would allow
    *    the skip function to skip a structure or collection with basic children,
@@ -51,13 +54,16 @@ public class TProtocolUtil {
 
   /**
    * Skips over the next data element from the provided input TProtocol object.
+   * The nesting depth followed is the value given to setMaxSkipDepth() if one
+   * was given, otherwise the recursion limit of the transport configuration.
    *
    * @param prot  the protocol object to read from
    * @param type  the next value will be interpreted as this TType value.
    */
   public static void skip(TProtocol prot, byte type)
     throws TException {
-    skip(prot, type, maxSkipDepth);
+    Integer depth = maxSkipDepth;
+    skip(prot, type, depth != null ? depth : prot.getSkipRecursionLimit());
   }
 
   /**
@@ -71,7 +77,7 @@ public class TProtocolUtil {
   public static void skip(TProtocol prot, byte type, int maxDepth)
   throws TException {
     if (maxDepth <= 0) {
-      throw new TException("Maximum skip depth exceeded");
+      throw new TProtocolException(TProtocolException.DEPTH_LIMIT, "Maximum skip depth exceeded");
     }
     switch (type) {
       case TType.BOOL:

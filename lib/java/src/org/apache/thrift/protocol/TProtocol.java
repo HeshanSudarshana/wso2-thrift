@@ -21,6 +21,7 @@ package org.apache.thrift.protocol;
 
 import java.nio.ByteBuffer;
 
+import org.apache.thrift.TConfiguration;
 import org.apache.thrift.TException;
 import org.apache.thrift.partial.TFieldData;
 import org.apache.thrift.scheme.IScheme;
@@ -193,12 +194,22 @@ public abstract class TProtocol {
   }
 
   public void skip(byte fieldType) throws TException {
-    this.skip(fieldType, Integer.MAX_VALUE);
+    this.skip(fieldType, getSkipRecursionLimit());
+  }
+
+  /**
+   * The nesting depth skip() follows by default: the recursion limit of the
+   * transport configuration, or TConfiguration.DEFAULT_RECURSION_DEPTH when the
+   * transport has no configuration.
+   */
+  int getSkipRecursionLimit() {
+    TConfiguration config = trans_ != null ? trans_.getConfiguration() : null;
+    return config != null ? config.getRecursionLimit() : TConfiguration.DEFAULT_RECURSION_DEPTH;
   }
 
   public void skip(byte fieldType, int maxDepth) throws TException {
     if (maxDepth <= 0) {
-      throw new TException("Maximum skip depth exceeded");
+      throw new TProtocolException(TProtocolException.DEPTH_LIMIT, "Maximum skip depth exceeded");
     }
 
     switch (fieldType) {
