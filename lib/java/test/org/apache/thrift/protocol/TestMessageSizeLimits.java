@@ -93,6 +93,24 @@ public class TestMessageSizeLimits extends TestCase {
     }
   }
 
+  public void testCompactProtocol_stringLengthLimitEnforcedForBinary() throws Exception {
+    // binary uses the same varint-length encoding as a string on the wire (ported from upstream deb36fa4)
+    byte[] buf = encodeCompactString(repeat('A', 100));
+    TCompactProtocol proto = new TCompactProtocol(new TMemoryInputTransport(buf), 10L, -1L);
+    try {
+      proto.readBinary();
+      fail("TCompactProtocol stringLengthLimit must also gate readBinary, not just readString");
+    } catch (TProtocolException expected) {
+      assertEquals(TProtocolException.SIZE_LIMIT, expected.getType());
+    }
+  }
+
+  public void testCompactProtocol_stringLengthLimitAllowsValidBinary() throws Exception {
+    byte[] buf = encodeCompactString(repeat('A', 10));
+    TCompactProtocol proto = new TCompactProtocol(new TMemoryInputTransport(buf), 10L, -1L);
+    assertEquals(10, proto.readBinary().remaining());
+  }
+
   public void testConsumeBuffer_decrementsRemainingMessageSize() throws Exception {
     TMemoryInputTransport transport = new TMemoryInputTransport(new byte[20]);
     transport.consumeBuffer(15);

@@ -29,15 +29,27 @@ import org.apache.thrift.TException;
 public class TProtocolUtil {
 
   /**
-   * The maximum recursive depth the skip() function will traverse before
-   * throwing a TException.
+   * The system property that sets the nesting depth skip() follows: a number,
+   * or {@code transport} for the recursion limit of the protocol's transport
+   * configuration (TConfiguration.getRecursionLimit(), 64 by default). Unset,
+   * skip() follows any depth, as it always has.
    */
-  private static int maxSkipDepth = Integer.MAX_VALUE;
+  public static final String SKIP_DEPTH_PROPERTY = "thrift.skip.maxDepth";
+
+  private static final String SKIP_DEPTH_SETTING = System.getProperty(SKIP_DEPTH_PROPERTY);
+
+  /**
+   * The maximum recursive depth the skip() function will traverse before
+   * throwing a TException, when set explicitly with setMaxSkipDepth(); it
+   * takes precedence over {@link #SKIP_DEPTH_PROPERTY}.
+   */
+  private static volatile Integer maxSkipDepth = null;
 
   /**
    * Specifies the maximum recursive depth that the skip function will
    * traverse before throwing a TException.  This is a global setting, so
-   * any call to skip in this JVM will enforce this value.
+   * any call to skip in this JVM will enforce this value instead of the
+   * {@link #SKIP_DEPTH_PROPERTY} setting.
    *
    * @param depth  the maximum recursive depth.  A value of 2 would allow
    *    the skip function to skip a structure or collection with basic children,
@@ -51,13 +63,40 @@ public class TProtocolUtil {
 
   /**
    * Skips over the next data element from the provided input TProtocol object.
+   * The nesting depth followed is the value given to setMaxSkipDepth() if one
+   * was given, otherwise the {@link #SKIP_DEPTH_PROPERTY} setting, otherwise
+   * any depth.
    *
    * @param prot  the protocol object to read from
    * @param type  the next value will be interpreted as this TType value.
    */
   public static void skip(TProtocol prot, byte type)
     throws TException {
-    skip(prot, type, maxSkipDepth);
+    skip(prot, type, skipDepth(prot));
+  }
+
+  /** The nesting depth skip() follows for this protocol (see {@link #skip(TProtocol, byte)}). */
+  static int skipDepth(TProtocol prot) {
+    return skipDepth(prot, maxSkipDepth, SKIP_DEPTH_SETTING);
+  }
+
+  static int skipDepth(TProtocol prot, Integer explicit, String setting) {
+    if (explicit != null) {
+      return explicit;
+    }
+    String value = setting == null ? "" : setting.trim();
+    if (value.isEmpty()) {
+      return Integer.MAX_VALUE;
+    }
+    if ("transport".equalsIgnoreCase(value)) {
+      return prot.getSkipRecursionLimit();
+    }
+    try {
+      int depth = Integer.parseInt(value);
+      return depth > 0 ? depth : Integer.MAX_VALUE;
+    } catch (NumberFormatException e) {
+      return Integer.MAX_VALUE;
+    }
   }
 
   /**
@@ -71,7 +110,7 @@ public class TProtocolUtil {
   public static void skip(TProtocol prot, byte type, int maxDepth)
   throws TException {
     if (maxDepth <= 0) {
-      throw new TException("Maximum skip depth exceeded");
+      throw new TProtocolException(TProtocolException.DEPTH_LIMIT, "Maximum skip depth exceeded");
     }
     switch (type) {
       case TType.BOOL:
