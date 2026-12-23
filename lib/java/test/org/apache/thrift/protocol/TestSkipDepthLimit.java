@@ -72,61 +72,59 @@ public class TestSkipDepthLimit extends TestCase {
     assertEquals("expected DEPTH_LIMIT", TProtocolException.DEPTH_LIMIT, e.getType());
   }
 
-  public void testProtocolUtilSkipDefaultDepthRejectsDeeperNesting() throws Exception {
-    try {
-      TProtocolUtil.skip(protocol(nestedStructs(TConfiguration.DEFAULT_RECURSION_DEPTH)), TType.STRUCT);
-      fail("skip() must stop at the default recursion limit");
-    } catch (TProtocolException e) {
-      assertDepthLimit(e);
-    }
-  }
-
-  public void testProtocolUtilSkipDefaultDepthAcceptsNestingWithinLimit() throws Exception {
-    TBinaryProtocol proto = protocol(nestedStructs(TConfiguration.DEFAULT_RECURSION_DEPTH - 1));
+  public void testNoLimitByDefault() throws Exception {
+    // unset, skip() follows any depth, as it did before the setting existed
+    TBinaryProtocol proto = protocol(nestedStructs(200));
     TProtocolUtil.skip(proto, TType.STRUCT);
     assertEquals(0, proto.getTransport().getBytesRemainingInBuffer());
-  }
-
-  public void testProtocolSkipDefaultDepthRejectsDeeperNesting() throws Exception {
-    try {
-      protocol(nestedStructs(TConfiguration.DEFAULT_RECURSION_DEPTH)).skip(TType.STRUCT);
-      fail("skip() must stop at the default recursion limit");
-    } catch (TProtocolException e) {
-      assertDepthLimit(e);
-    }
-  }
-
-  public void testProtocolSkipDefaultDepthAcceptsNestingWithinLimit() throws Exception {
-    TBinaryProtocol proto = protocol(nestedStructs(TConfiguration.DEFAULT_RECURSION_DEPTH - 1));
+    proto = protocol(nestedStructs(200));
     proto.skip(TType.STRUCT);
     assertEquals(0, proto.getTransport().getBytesRemainingInBuffer());
+    assertEquals(Integer.MAX_VALUE, TProtocolUtil.skipDepth(protocol(new byte[0]), null, null));
+    assertEquals(Integer.MAX_VALUE, TProtocolUtil.skipDepth(protocol(new byte[0]), null, " "));
   }
 
-  public void testSkipFollowsConfiguredRecursionLimit() throws Exception {
+  public void testANumberSetsTheDepth() throws Exception {
+    int depth = TProtocolUtil.skipDepth(protocol(new byte[0]), null, "64");
+    assertEquals(64, depth);
+    try {
+      TProtocolUtil.skip(protocol(nestedStructs(64)), TType.STRUCT, depth);
+      fail("skip() must stop at the set depth");
+    } catch (TProtocolException e) {
+      assertDepthLimit(e);
+    }
+    TBinaryProtocol proto = protocol(nestedStructs(63));
+    TProtocolUtil.skip(proto, TType.STRUCT, depth);
+    assertEquals(0, proto.getTransport().getBytesRemainingInBuffer());
+    try {
+      protocol(nestedStructs(64)).skip(TType.STRUCT, depth);
+      fail("TProtocol.skip() must stop at the set depth");
+    } catch (TProtocolException e) {
+      assertDepthLimit(e);
+    }
+  }
+
+  public void testTransportFollowsTheConfiguredRecursionLimit() throws Exception {
     final int limit = 5;
+    TBinaryProtocol proto = protocol(nestedStructs(limit), limit);
+    assertEquals(limit, TProtocolUtil.skipDepth(proto, null, "transport"));
+    assertEquals(TConfiguration.DEFAULT_RECURSION_DEPTH,
+        TProtocolUtil.skipDepth(protocol(new byte[0]), null, "transport"));
     try {
-      protocol(nestedStructs(limit), limit).skip(TType.STRUCT);
-      fail("TProtocol.skip() must stop at the configured recursion limit");
+      TProtocolUtil.skip(proto, TType.STRUCT, TProtocolUtil.skipDepth(proto, null, "transport"));
+      fail("skip() must stop at the transport's recursion limit");
     } catch (TProtocolException e) {
       assertDepthLimit(e);
     }
-    try {
-      TProtocolUtil.skip(protocol(nestedStructs(limit), limit), TType.STRUCT);
-      fail("TProtocolUtil.skip() must stop at the configured recursion limit");
-    } catch (TProtocolException e) {
-      assertDepthLimit(e);
-    }
-    protocol(nestedStructs(limit - 1), limit).skip(TType.STRUCT);
-    TProtocolUtil.skip(protocol(nestedStructs(limit - 1), limit), TType.STRUCT);
   }
 
-  public void testSkipFollowsRaisedRecursionLimit() throws Exception {
-    final int limit = 200;
-    protocol(nestedStructs(limit - 1), limit).skip(TType.STRUCT);
-    TProtocolUtil.skip(protocol(nestedStructs(limit - 1), limit), TType.STRUCT);
+  public void testAnUnusableSettingMeansNoLimit() throws Exception {
+    assertEquals(Integer.MAX_VALUE, TProtocolUtil.skipDepth(protocol(new byte[0]), null, "deep"));
+    assertEquals(Integer.MAX_VALUE, TProtocolUtil.skipDepth(protocol(new byte[0]), null, "0"));
   }
 
-  public void testSetMaxSkipDepthStillOverridesConfiguration() throws Exception {
+  public void testSetMaxSkipDepthTakesPrecedence() throws Exception {
+    assertEquals(3, TProtocolUtil.skipDepth(protocol(new byte[0]), 3, "64"));
     TProtocolUtil.setMaxSkipDepth(3);
     try {
       TProtocolUtil.skip(protocol(nestedStructs(3)), TType.STRUCT);

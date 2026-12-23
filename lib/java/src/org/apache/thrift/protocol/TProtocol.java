@@ -194,13 +194,13 @@ public abstract class TProtocol {
   }
 
   public void skip(byte fieldType) throws TException {
-    this.skip(fieldType, getSkipRecursionLimit());
+    this.skip(fieldType, TProtocolUtil.skipDepth(this));
   }
 
   /**
-   * The nesting depth skip() follows by default: the recursion limit of the
-   * transport configuration, or TConfiguration.DEFAULT_RECURSION_DEPTH when the
-   * transport has no configuration.
+   * The recursion limit of the transport configuration, or
+   * TConfiguration.DEFAULT_RECURSION_DEPTH when the transport has none: the
+   * depth skip() follows when TProtocolUtil.SKIP_DEPTH_PROPERTY is "transport".
    */
   int getSkipRecursionLimit() {
     TConfiguration config = trans_ != null ? trans_.getConfiguration() : null;
